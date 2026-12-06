@@ -67,7 +67,17 @@
     align-items: center;
     justify-content: center;
     font-size: 30px;
-    color: rgba(74, 56, 38, .55);
+    color: rgba(74, 56, 38, .6);
+    pointer-events: none;
+  }
+  .cell .ax {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    color: rgba(74, 56, 38, .38);
     pointer-events: none;
   }
   #panel {
@@ -76,6 +86,7 @@
     align-items: center;
     justify-content: space-between;
     margin-top: 14px;
+    gap: 8px;
   }
   #count { font-size: 19px; }
   button {
@@ -90,6 +101,8 @@
     box-shadow: 0 3px 8px rgba(40, 28, 10, .35);
   }
   button:active { transform: translateY(1px); }
+  #modeBtn { background: linear-gradient(#a98f66, #8a7350); }
+  #modeBtn.on { background: linear-gradient(#7a6248, #5f4a33); }
   #done {
     display: none;
     margin-top: 16px;
@@ -102,12 +115,13 @@
 <body>
   <a id="back" href="https://sites.google.com/view/natalyarustembekova">&#8592; Back</a>
   <h1>Meowdoku</h1>
-  <p id="rules">One face in every row, every column and every color.<br>Faces must not touch — not even diagonally.<br>Tap a square to cross it out. Double-tap to place a face.<br>Tap a face to take it away.</p>
+  <p id="rules">One face in every row, every column and every color.<br>Faces cannot touch — the eight cells around a face<br>are blocked automatically. Tap a cell to place a face,<br>tap it again to take it away. Mark mode is for ✕.</p>
 
   <div id="board"></div>
 
   <div id="panel">
     <span id="count">Faces: 0 / 6</span>
+    <button id="modeBtn">✕ Mark: off</button>
     <button id="clearBtn">Clear</button>
   </div>
 
@@ -133,24 +147,41 @@
   var board = document.getElementById('board');
   var countEl = document.getElementById('count');
   var doneEl = document.getElementById('done');
-  var state = {};    // key "r,c" -> 1 = X mark, 2 = face
+  var modeBtn = document.getElementById('modeBtn');
+  var faces = {};    // key "r,c" -> true
+  var marks = {};    // key "r,c" -> true (manual X)
+  var markMode = false;
   var cells = [];
 
   function key(r, c) { return r + ',' + c; }
 
+  // Cells blocked automatically: the 8 neighbours of every placed face
+  function autoBlocked() {
+    var blocked = {};
+    Object.keys(faces).forEach(function (k) {
+      var p = k.split(','), r = +p[0], c = +p[1];
+      for (var dr = -1; dr <= 1; dr++) {
+        for (var dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          var nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < N && nc >= 0 && nc < N) blocked[key(nr, nc)] = true;
+        }
+      }
+    });
+    return blocked;
+  }
+
   function conflicts() {
     var bad = {};
-    var pts = Object.keys(state).filter(function (k) { return state[k] === 2; }).map(function (k) {
+    var pts = Object.keys(faces).map(function (k) {
       var p = k.split(','); return [ +p[0], +p[1] ];
     });
     for (var i = 0; i < pts.length; i++) {
       for (var j = i + 1; j < pts.length; j++) {
         var a = pts[i], b = pts[j];
-        var dr = Math.abs(a[0] - b[0]), dc = Math.abs(a[1] - b[1]);
         var sameLine = a[0] === b[0] || a[1] === b[1];
         var sameRegion = REGIONS[a[0] * N + a[1]] === REGIONS[b[0] * N + b[1]];
-        var touching = dr <= 1 && dc <= 1;
-        if (sameLine || sameRegion || touching) {
+        if (sameLine || sameRegion) {
           bad[key(a[0], a[1])] = true;
           bad[key(b[0], b[1])] = true;
         }
@@ -161,24 +192,30 @@
 
   function render() {
     var bad = conflicts();
+    var blocked = autoBlocked();
     var n = 0;
     for (var i = 0; i < N * N; i++) {
       var r = Math.floor(i / N), c = i % N, k = key(r, c);
       var cell = cells[i];
       cell.innerHTML = '';
       cell.className = 'cell';
-      if (state[k] === 1) {
-        var x = document.createElement('span');
-        x.className = 'x';
-        x.textContent = '✕';
-        cell.appendChild(x);
-      } else if (state[k] === 2) {
+      if (faces[k]) {
         n++;
         var img = document.createElement('img');
         img.src = FACE;
         img.alt = '';
         cell.appendChild(img);
         if (bad[k]) cell.className = 'cell bad';
+      } else if (marks[k]) {
+        var x = document.createElement('span');
+        x.className = 'x';
+        x.textContent = '✕';
+        cell.appendChild(x);
+      } else if (blocked[k]) {
+        var ax = document.createElement('span');
+        ax.className = 'ax';
+        ax.textContent = '✕';
+        cell.appendChild(ax);
       }
     }
     countEl.textContent = 'Faces: ' + n + ' / ' + N;
@@ -190,7 +227,6 @@
     var d = document.createElement('div');
     d.className = 'cell';
     d.style.background = COLORS[REGIONS[i]];
-    // Thick border where the region changes
     var top = (r === 0 || REGIONS[i - N] !== REGIONS[i]) ? '3px solid #4a3826' : '1px solid rgba(74,56,38,.35)';
     var left = (c === 0 || REGIONS[i - 1] !== REGIONS[i]) ? '3px solid #4a3826' : '1px solid rgba(74,56,38,.35)';
     var bottom = (r === N - 1 || REGIONS[i + N] !== REGIONS[i]) ? '3px solid #4a3826' : '1px solid rgba(74,56,38,.35)';
@@ -198,34 +234,33 @@
     d.style.borderTop = top; d.style.borderLeft = left;
     d.style.borderBottom = bottom; d.style.borderRight = right;
     (function (k) {
-      var tapTimer = null, waiting = false;
       d.addEventListener('click', function () {
-        if (state[k] === 2) {           // tap a face: take it away
-          delete state[k];
+        if (markMode) {
+          if (faces[k]) return;
+          if (marks[k]) delete marks[k]; else marks[k] = true;
           render();
           return;
         }
-        if (waiting) {                  // second quick tap: place a face
-          clearTimeout(tapTimer);
-          waiting = false;
-          state[k] = 2;
-          render();
-          return;
-        }
-        waiting = true;                 // first tap: wait a moment for a second one
-        tapTimer = setTimeout(function () {
-          waiting = false;
-          if (state[k] === 1) delete state[k]; else state[k] = 1;   // single tap: cross / uncross
-          render();
-        }, 300);
+        if (faces[k]) { delete faces[k]; render(); return; }
+        if (autoBlocked()[k]) return;          // blocked by a neighbouring face
+        delete marks[k];
+        faces[k] = true;
+        render();
       });
     })(key(r, c));
     board.appendChild(d);
     cells.push(d);
   }
 
+  modeBtn.addEventListener('click', function () {
+    markMode = !markMode;
+    modeBtn.textContent = markMode ? '✕ Mark: on' : '✕ Mark: off';
+    modeBtn.className = markMode ? 'on' : '';
+  });
+
   document.getElementById('clearBtn').addEventListener('click', function () {
-    state = {};
+    faces = {};
+    marks = {};
     render();
   });
 
