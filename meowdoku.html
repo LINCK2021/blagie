@@ -60,6 +60,16 @@
     box-shadow: 0 2px 6px rgba(40, 28, 10, .4);
   }
   .cell.bad img { outline: 4px solid #c62f2f; }
+  .cell .x {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 30px;
+    color: rgba(74, 56, 38, .55);
+    pointer-events: none;
+  }
   #panel {
     width: min(92vw, 450px);
     display: flex;
@@ -92,7 +102,7 @@
 <body>
   <a id="back" href="https://sites.google.com/view/natalyarustembekova">&#8592; Back</a>
   <h1>Meowdoku</h1>
-  <p id="rules">One face in every row, every column and every color.<br>Faces must not touch — not even diagonally.</p>
+  <p id="rules">One face in every row, every column and every color.<br>Faces must not touch — not even diagonally.<br>Tap a square: ✕, tap again: face, tap again: clear.</p>
 
   <div id="board"></div>
 
@@ -123,14 +133,14 @@
   var board = document.getElementById('board');
   var countEl = document.getElementById('count');
   var doneEl = document.getElementById('done');
-  var placed = {};   // key "r,c" -> true
+  var state = {};    // key "r,c" -> 1 = X mark, 2 = face
   var cells = [];
 
   function key(r, c) { return r + ',' + c; }
 
   function conflicts() {
     var bad = {};
-    var pts = Object.keys(placed).map(function (k) {
+    var pts = Object.keys(state).filter(function (k) { return state[k] === 2; }).map(function (k) {
       var p = k.split(','); return [ +p[0], +p[1] ];
     });
     for (var i = 0; i < pts.length; i++) {
@@ -157,7 +167,12 @@
       var cell = cells[i];
       cell.innerHTML = '';
       cell.className = 'cell';
-      if (placed[k]) {
+      if (state[k] === 1) {
+        var x = document.createElement('span');
+        x.className = 'x';
+        x.textContent = '✕';
+        cell.appendChild(x);
+      } else if (state[k] === 2) {
         n++;
         var img = document.createElement('img');
         img.src = FACE;
@@ -184,7 +199,8 @@
     d.style.borderBottom = bottom; d.style.borderRight = right;
     (function (k) {
       d.addEventListener('click', function () {
-        if (placed[k]) delete placed[k]; else placed[k] = true;
+        state[k] = ((state[k] || 0) + 1) % 3;   // empty -> X -> face -> empty
+        if (state[k] === 0) delete state[k];
         render();
       });
     })(key(r, c));
@@ -193,7 +209,7 @@
   }
 
   document.getElementById('clearBtn').addEventListener('click', function () {
-    placed = {};
+    state = {};
     render();
   });
 
